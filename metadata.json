@@ -1,0 +1,6 @@
+{
+  "name": "Pilis - Tu Ruta del Día",
+  "description": "Aplicación de viajes y descubrimiento turístico que organiza tus rutas por cercanía con información cultural breve, verificada y explicada.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
