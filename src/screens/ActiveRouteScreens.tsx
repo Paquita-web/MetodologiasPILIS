@@ -5,6 +5,7 @@ import {
   ScreenId,
 } from '../data/places';
 import { calculateRouteMetrics } from '../utils/routeLogic';
+import { formatClock, useAudioGuide } from '../utils/audioGuide';
 import { PlaceIllustration } from '../components/PlaceIllustration';
 import { MapMarkerConfig, OpenStreetMapView } from '../components/OpenStreetMapView';
 
@@ -48,9 +49,6 @@ export function ActiveRouteScreens({
   const [detailTab, setDetailTab] = useState<
     'historia' | 'arquitectura' | 'curiosidades'
   >('historia');
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [audioProgressSec, setAudioProgressSec] = useState(0);
-  const [audioSpeed, setAudioSpeed] = useState<1 | 1.25 | 1.5>(1);
   const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>(
     {}
   );
@@ -64,43 +62,29 @@ export function ActiveRouteScreens({
   const currentStop = stops[safeStopIdx] || stops[0] || null;
   const resolvedPlace = activePlace || currentStop?.place || allPlaces[0] || null;
 
-  useEffect(() => {
-    if (!isPlayingAudio) return;
-    const timer = setInterval(() => {
-      setAudioProgressSec((prev) => {
-        if (prev >= 60) {
-          setIsPlayingAudio(false);
-          return 0;
-        }
-        return prev + 1;
-      });
-    }, Math.round(1000 / audioSpeed));
-    return () => clearInterval(timer);
-  }, [isPlayingAudio, audioSpeed]);
+  const audio = useAudioGuide(resolvedPlace, infoLength, offlineMode);
 
-  const toggleAudioPlayback = (placeToRead: Place, nextSpeed = audioSpeed) => {
-    if (isPlayingAudio) {
-      setIsPlayingAudio(false);
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-    } else {
-      setIsPlayingAudio(true);
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try {
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(
-            placeToRead.audioScript
-          );
-          utterance.lang = 'es-ES';
-          utterance.rate = nextSpeed;
-          utterance.onend = () => setIsPlayingAudio(false);
-          window.speechSynthesis.speak(utterance);
-        } catch {
-          // Fallback to visual timer
-        }
-      }
+  // Stop narration when leaving the detail/summary screens
+  useEffect(() => {
+    if (
+      screen !== '2.5-place-detail' &&
+      screen !== '2.3-summary-verified' &&
+      audio.isPlaying
+    ) {
+      audio.pause();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen]);
+
+  useEffect(() => {
+    if (audio.status === 'error') {
+      onShowToast('Tu navegador no admite la lectura en voz alta.');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audio.status]);
+
+  const toggleAudioPlayback = (_placeToRead: Place) => {
+    audio.toggle();
   };
 
   const advanceToNextStop = () => {
@@ -480,7 +464,7 @@ export function ActiveRouteScreens({
                 }}
                 className="py-3 rounded-[12px] bg-[#EBF5EF] dark:bg-[#1B3128] border border-[#96C7AE] dark:border-[#3E6253] hover:border-[#249A5E] dark:hover:border-[#5BE39B] text-[#0F241C] dark:text-white font-bold text-[13.5px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <span>▶ Escuchar 1 min</span>
+                <span>▶ Escuchar audioguía</span>
               </button>
 
               <button
@@ -724,28 +708,46 @@ export function ActiveRouteScreens({
         <div className="w-full bg-white dark:bg-[#10211A] border-t border-[#CBE0D4] dark:border-[#284D3D] px-5 py-3 flex items-center gap-3 shrink-0">
           <button
             type="button"
-            aria-label={isPlayingAudio ? 'Pausar audio' : 'Reproducir audio'}
+            aria-label={audio.isPlaying ? 'Pausar audioguía' : 'Reproducir audioguía'}
             onClick={() => toggleAudioPlayback(place)}
-            className="w-10 h-10 rounded-full bg-[#5BE39B] hover:bg-[#4CD48C] text-[#0B1F17] flex items-center justify-center font-bold text-[15px] transition-colors cursor-pointer shrink-0"
+            disabled={audio.status === 'loading'}
+            className="w-10 h-10 rounded-full bg-[#5BE39B] hover:bg-[#4CD48C] text-[#0B1F17] flex items-center justify-center font-bold text-[15px] transition-colors cursor-pointer shrink-0 disabled:opacity-60"
           >
-            {isPlayingAudio ? '❚❚' : '▶'}
+            {audio.status === 'loading' ? '…' : audio.isPlaying ? '❚❚' : '▶'}
           </button>
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between text-[12.5px] font-bold">
               <span className="text-[#0F241C] dark:text-white truncate">
-                Audio · {place.name} en 1 minuto
+                {audio.status === 'loading'
+                  ? 'Preparando audioguía…'
+                  : `Audioguía · ${place.name}`}
               </span>
               <span className="text-[#15804A] dark:text-[#5BE39B] tabular-nums ml-2 shrink-0">
-                0:{String(audioProgressSec).padStart(2, '0')} / 1:00
+                {audio.totalSec
+                  ? `${formatClock(audio.elapsedSec)} / ${formatClock(audio.totalSec)}`
+                  : '--:--'}
               </span>
             </div>
-            <div className="w-full h-2 rounded-full bg-[#DCECE3] dark:bg-[#3A4F45] mt-1.5 overflow-hidden">
+            <div
+              className="w-full h-2 rounded-full bg-[#DCECE3] dark:bg-[#3A4F45] mt-1.5 overflow-hidden cursor-pointer"
+              onClick={(e) => {
+                if (!audio.chunks.length) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = (e.clientX - rect.left) / rect.width;
+                audio.seekToChunk(Math.floor(ratio * audio.chunks.length));
+              }}
+            >
               <div
-                style={{ width: `${Math.round((audioProgressSec / 60) * 100)}%` }}
+                style={{ width: `${Math.round(audio.progress * 100)}%` }}
                 className="h-full rounded-full bg-[#5BE39B] transition-all"
               />
             </div>
+            {audio.currentText && audio.status !== 'idle' && (
+              <p className="text-[11.5px] text-[#4E6E61] dark:text-[#B5C8BF] mt-1 line-clamp-2 leading-snug">
+                {audio.currentText}
+              </p>
+            )}
           </div>
 
           <button
@@ -753,13 +755,13 @@ export function ActiveRouteScreens({
             aria-label="Velocidad de reproducción"
             onClick={() => {
               const nextSpeed =
-                audioSpeed === 1 ? 1.25 : audioSpeed === 1.25 ? 1.5 : 1;
-              setAudioSpeed(nextSpeed);
+                audio.speed === 1 ? 1.25 : audio.speed === 1.25 ? 1.5 : 1;
+              audio.setSpeed(nextSpeed);
               onShowToast(`Velocidad de audioguía: ${nextSpeed}x`);
             }}
             className="px-2 py-1 rounded-[8px] bg-[#EBF5EF] dark:bg-[#1B3329] border border-[#96C7AE] dark:border-[#3E6A58] text-[#15804A] dark:text-[#5BE39B] text-[11px] font-extrabold tabular-nums shrink-0 cursor-pointer"
           >
-            {audioSpeed}x
+            {audio.speed}x
           </button>
         </div>
       </div>
