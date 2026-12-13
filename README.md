@@ -2,6 +2,8 @@
 
 **Pilis** es una aplicación web móvil para planificar y recorrer rutas culturales y turísticas a pie en cualquier ciudad del mundo. Permite buscar monumentos y puntos de interés en tiempo real, ordenarlos automáticamente por cercanía, consultar resúmenes históricos con audioguía de 1 minuto y seguir tu itinerario incluso sin conexión a internet.
 
+**Enlace a la aplicación:** https://paquita-web.github.io/MetodologiasPILIS/
+
 ---
 
 ## Funcionalidades principales
