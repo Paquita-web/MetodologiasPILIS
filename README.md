@@ -59,7 +59,7 @@
 ### 1. Clonar el repositorio
 
 ```bash
-git clone <url-de-tu-repositorio>
+git clone https://github.com/Paquita-web/MetodologiasPILIS
 cd Pilis
 ```
 
